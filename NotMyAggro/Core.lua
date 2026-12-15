@@ -9,7 +9,7 @@ A.TITLE = "Not My Aggro"                     -- nom affiché (le seul endroit à
 A.TITLE_COLORED = "Not My |cffffd25aAggro|r"
 A.LOGO = "Interface\\AddOns\\NotMyAggro\\Logo"
 A.LOGO_ROUND = A.LOGO .. "Round"          -- LogoRound.tga : version ronde, pour le bouton minimap
-A.VERSION = "0.1.3"
+A.VERSION = "0.1.4"
 
 A.DEFAULTS = {
     enabled = true,
