@@ -4,7 +4,7 @@
 
 <h1 align="center">Not My Aggro</h1>
 
-<p align="center">Your aggro on every enemy nameplate, for <b>WoW Forever</b> (modern client, Interface 16001).</p>
+<p align="center">Your aggro on every enemy nameplate, for <b>Retail (Midnight, 12.1.7)</b> and <b>WoW Forever</b> (1.60.1).</p>
 
 ---
 
@@ -24,7 +24,7 @@ The in-game interface is in English and French. This is a beta: dungeons are the
 
 ## Limits set by the game
 
-WoW Forever hides exact threat percentages from addons on nameplates. They are readable for your current target only.
+The game (Retail Midnight and WoW Forever) hides exact threat percentages from addons on nameplates. They are readable for your current target only.
 
 | | Current target | Other monsters |
 | --- | --- | --- |
@@ -38,7 +38,7 @@ On bosses, the game may hide the percentage even on your target.
 ## Installation
 
 1. Download the latest release zip from the [Releases](../../releases) page.
-2. Extract it so that you get `Interface/AddOns/NotMyAggro/` inside your `World of Warcraft/_forever_/` folder.
+2. Extract it so that you get `Interface/AddOns/NotMyAggro/` inside your `World of Warcraft/_retail_/` (Retail) or `World of Warcraft/_forever_/` (WoW Forever) folder.
 3. Restart the game and type `/nma`.
 
 ## Commands
