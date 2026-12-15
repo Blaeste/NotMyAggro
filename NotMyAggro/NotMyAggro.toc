@@ -1,0 +1,23 @@
+## Interface: 16001, 120105, 120107
+## Title: Not My Aggro
+## Notes: Shows your aggro on every enemy nameplate, as a bar, a glow or a percentage.
+## Notes-frFR: Affiche ton aggro sur la nameplate de chaque ennemi : barre, lueur ou pourcentage.
+## Version: 0.1.3
+## SavedVariables: NotMyAggroDB
+## SavedVariablesPerCharacter: NotMyAggroCharDB
+## IconTexture: Interface\AddOns\NotMyAggro\Logo
+## AddonCompartmentFunc: NotMyAggro_OnCompartmentClick
+## OptionalDeps: Plater
+
+Locale.lua
+Locales\enUS_Core.lua
+Locales\enUS_Plates.lua
+Locales\enUS_UI.lua
+Core.lua
+Threat.lua
+Diag.lua
+Indicator.lua
+Plates.lua
+Options.lua
+Minimap.lua
+Slash.lua
