@@ -55,6 +55,10 @@ On bosses, the game may hide the percentage even on your target.
 | `/nma diag` | Threat log for bug reports, off by default |
 | `/nma reset` | Reset the settings |
 
+## More addons from the same author
+
+- [Bag Rat](https://github.com/Blaeste/BagRat): bags, bank and inventory sorting, with quest items marked keep or toss.
+
 ## License
 
 MIT © Blaeste
