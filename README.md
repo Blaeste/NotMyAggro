@@ -19,6 +19,9 @@ The in-game interface is in English and French. This is a beta: dungeons are the
 - **Warning threshold** from 60% to 95%.
 - **"Not on tank" color** when a monster attacks another group member (needs group roles).
 - **Position, size, opacity, colors and text size** are adjustable, with a live preview and a test mode.
+- **Where to show**: everywhere or in instances only, and optionally on bosses only.
+- **Bar texture**: game textures, plus LibSharedMedia ones when another addon provides it.
+- **Never a silent blank**: the options and `/nma status` tell you why nothing is shown.
 - **Game nameplates and Plater** are both supported.
 - **Private**: no network, no chat, settings saved locally only.
 
@@ -33,7 +36,7 @@ The game (Retail Midnight and WoW Forever) hides exact threat percentages from a
 | Text and glow turn yellow at your threshold | yes | no, only when you pass the tank's threat |
 | Closest chaser's percentage (tank mode) | yes | no, the warning follows the game's own signal |
 
-On bosses, the game may hide the percentage even on your target.
+On bosses, the game may hide the percentage even on your target. With "Bosses only", some dungeon bosses are plain elites for the game: they are not recognized and show nothing.
 
 ## Installation
 
@@ -50,10 +53,17 @@ On bosses, the game may hide the percentage even on your target.
 | `/nma dps\|tank` | Play mode of this character |
 | `/nma group\|always` | Show in a group only, or always |
 | `/nma target` | Target only, on or off |
+| `/nma instance` | In instances only, on or off |
+| `/nma boss` | On bosses only, on or off |
+| `/nma status` | Tell why nothing is shown |
 | `/nma test` | Fake values on visible nameplates, out of combat |
 | `/nma on\|off` | Enable or disable the addon |
 | `/nma diag` | Threat log for bug reports, off by default |
 | `/nma reset` | Reset the settings |
+
+## Tests
+
+`python tools/run_tests.py` runs the addon outside the game with Lua 5.1 and LuaJIT (needs `pip install lupa`).
 
 ## More addons from the same author
 

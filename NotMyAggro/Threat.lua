@@ -1,12 +1,15 @@
 -- Not My Aggro : lecture de la menace. Seul endroit (avec Diag) qui appelle l'API de menace.
 -- Règle d'or : tester A.IsSecret(v) AVANT toute autre opération sur une valeur lue.
 local ADDON, ns = ...
-local A = ns.A
+local A, L = ns.A, ns.L
 
 local Threat = {}
 ns.Threat = Threat
 
 local pcall, type = pcall, type
+
+local LOOSE_DELAY = 0.5           -- « pas sur le tank » doit durer ce temps avant de s'afficher (pas de clignotement)
+local CHASER_PERIOD = 0.3         -- raid : au plus une recherche du poursuivant dans ce délai
 
 -- ---------------------------------------------------------------------------
 -- Jetons d'unités précalculés (aucune chaîne fabriquée pendant une lecture)
@@ -14,6 +17,8 @@ local pcall, type = pcall, type
 local PARTY, PARTYPET, RAID, RAIDPET = {}, {}, {}, {}
 for i = 1, 4 do PARTY[i], PARTYPET[i] = "party" .. i, "partypet" .. i end
 for i = 1, 40 do RAID[i], RAIDPET[i] = "raid" .. i, "raidpet" .. i end
+local BOSS = {}
+for i = 1, 5 do BOSS[i] = "boss" .. i end
 
 local others, nOthers = {}, 0     -- membres du groupe sauf moi, leurs familiers, le mien
 local tanks, nTanks = {}, 0       -- les AUTRES tanks du groupe
@@ -21,10 +26,22 @@ local wasTank = {}                -- [jeton] = dernier rôle lisible (repli si l
 local rolesSure = true            -- faux si un rôle ou une identité n'a pas pu être lu
 local inRaid, groupSize = false, 0
 local stale = true
+local keepRoles = false            -- seuls les familiers ont pu changer : un rôle déjà lu avec certitude reste valable
+local looseSince = {}             -- [jeton de nameplate] = depuis quand le monstre n'est pas sur le tank
+local bossPlates, bossAt = {}, nil  -- nameplates des cadres de boss, pour l'image en cours
+local chaser = {}                 -- raid : dernier poursuivant trouvé { unit, at, value }
 
 -- ---------------------------------------------------------------------------
 -- Appels protégés : ne renvoient que du lisible, ou « inconnu »
 -- ---------------------------------------------------------------------------
+-- Valeur lisible de fn(a, b), ou nil si la fonction manque, refuse, ou répond par un secret
+local function Ask(fn, a, b)
+    if not fn then return nil end
+    local ok, v = pcall(fn, a, b)
+    if not ok or A.IsSecret(v) then return nil end
+    return v
+end
+
 -- true / false, ou nil si la réponse est secrète ou refusée
 local function SameUnit(a, b)
     local ok, v = pcall(UnitIsUnit, a, b)
@@ -32,11 +49,15 @@ local function SameUnit(a, b)
     return v and true or false
 end
 
+local function PlateOf(unit)
+    return Ask(C_NamePlate and C_NamePlate.GetNamePlateForUnit, unit)
+end
+
 -- `mob` (jeton de nameplate) est-il ma cible ? En donjon UnitIsUnit peut devenir secret :
 -- on compare les cadres de nameplate, jamais secrets.
 local function IsTarget(mob)
-    local plate = C_NamePlate.GetNamePlateForUnit("target")
-    return plate ~= nil and plate == C_NamePlate.GetNamePlateForUnit(mob)
+    local plate = PlateOf("target")
+    return plate ~= nil and plate == PlateOf(mob)
 end
 
 -- lu (bool), état (nil ou 0..3). « lu » faux = état secret ou appel refusé.
@@ -72,9 +93,13 @@ local function Holds(who, mob)
     return known and state ~= nil and state >= 2
 end
 
-local function InCombat(unit)
-    local ok, v = pcall(UnitAffectingCombat, unit)
-    if not ok or A.IsSecret(v) then return false end
+local function InCombat(unit) return Ask(UnitAffectingCombat, unit) and true or false end
+
+-- Existe, ou réponse secrète (dans le doute on garde l'unité)
+local function Exists(unit)
+    local ok, v = pcall(UnitExists, unit)
+    if not ok then return false end
+    if A.IsSecret(v) then return true end
     return v and true or false
 end
 
@@ -107,12 +132,14 @@ end
 local function AddMember(unit, pet)
     nOthers = nOthers + 1
     others[nOthers] = unit
-    nOthers = nOthers + 1
-    others[nOthers] = pet
+    if Exists(pet) then                           -- UNIT_PET refait la liste
+        nOthers = nOthers + 1
+        others[nOthers] = pet
+    end
     local tank = ReadTankRole(unit)
     if tank == nil then
-        rolesSure = false
         tank = wasTank[unit]
+        if not keepRoles or tank == nil then rolesSure = false end
     else
         wasTank[unit] = tank
     end
@@ -124,7 +151,9 @@ end
 
 local function Rebuild()
     stale = false
+    keepRoles = keepRoles and rolesSure
     nOthers, nTanks, rolesSure = 0, 0, true
+    chaser.unit = nil
     local raid = IsInRaid() and true or false
     local size = IsInGroup() and GetNumGroupMembers() or 0
     -- groupe différent : les jetons ne désignent plus les mêmes joueurs
@@ -132,8 +161,10 @@ local function Rebuild()
     inRaid, groupSize = raid, size
     if size == 0 then return end
     if raid then
+        local mine = Ask(UnitInRaid, "player")    -- mon numéro, si la comparaison d'unités est secrète
         for i = 1, min(size, 40) do
             local me = SameUnit(RAID[i], "player")
+            if me == nil and type(mine) == "number" then me = i == mine end
             if me == nil then
                 rolesSure = false         -- peut-être moi : ne pas le compter comme « autre »
             elseif not me then
@@ -143,11 +174,13 @@ local function Rebuild()
     else
         for i = 1, min(size - 1, 4) do AddMember(PARTY[i], PARTYPET[i]) end
     end
-    nOthers = nOthers + 1
-    others[nOthers] = "pet"
+    if Exists("pet") then
+        nOthers = nOthers + 1
+        others[nOthers] = "pet"
+    end
 end
 
-function Threat:Invalidate() stale = true end
+function Threat:Invalidate() stale, keepRoles = true, false end
 
 -- ---------------------------------------------------------------------------
 -- Questions sur le groupe
@@ -166,25 +199,28 @@ local function OtherHolds(mob)
     return false
 end
 
--- Plus grand % parmi les autres ; nil si personne, ou si un seul est secret (un classement partiel mentirait).
+-- Plus grand % parmi les autres ; nil si personne, ou si un seul est secret ou refusé (un classement partiel mentirait).
 -- En raid : seulement sur ma cible.
 local function Chaser(mob, token)
-    if inRaid and token == mob then return nil end
+    if inRaid then
+        if token == mob then return nil end
+        -- 40 joueurs et leurs familiers : le résultat sert un court instant
+        if chaser.unit == mob and GetTime() - chaser.at < CHASER_PERIOD then return chaser.value end
+    end
     local best
     for i = 1, nOthers do
-        local _, scaled = Detailed(others[i], mob, token)
-        if A.IsSecret(scaled) then return nil end
-        if type(scaled) == "number" then
-            if not best or scaled > best then best = scaled end
-        end
+        local ok, _, _, scaled = pcall(UnitDetailedThreatSituation, others[i], token)
+        if not ok or A.IsSecret(scaled) then best = nil break end
+        if type(scaled) == "number" and (not best or scaled > best) then best = scaled end
     end
+    if inRaid then chaser.unit, chaser.at, chaser.value = mob, GetTime(), best end
     return best
 end
 
 -- Mode DPS : monstre engagé, tenu par un membre du groupe qui n'est pas tank. Au moindre doute : non.
-local function IsLoose(mob)
+local function IsLoose(mob, onTarget)
     if nTanks == 0 or not rolesSure then return false end
-    if inRaid and not IsTarget(mob) then return false end
+    if inRaid and not onTarget then return false end
     if not InCombat(mob) then return false end
     for i = 1, nTanks do
         local known, state = State(tanks[i], mob)
@@ -193,9 +229,79 @@ local function IsLoose(mob)
     return OtherHolds(mob)
 end
 
+-- Hors combat (les autres se battent sans moi) rien ne redessine tout seul : on repasse à la fin du délai
+local function LooseCheck() ns.Plates:MarkAll() end
+
+-- Vrai seulement si ça dure : au moment où un monstre change de main, l'état passe par là un instant.
+local function LooseForLong(mob, onTarget)
+    if not IsLoose(mob, onTarget) then
+        local since = looseSince[mob]
+        looseSince[mob] = nil
+        -- en raid, quitter la cible arrête la vérification : ce n'est pas un changement de main
+        if since and GetTime() - since < LOOSE_DELAY and (onTarget or not inRaid) then ns.Diag:Brief() end
+        return false
+    end
+    local now, since = GetTime(), looseSince[mob]
+    if not since then
+        looseSince[mob] = now
+        C_Timer.After(LOOSE_DELAY + 0.05, LooseCheck)
+        return false
+    end
+    return now - since >= LOOSE_DELAY
+end
+
 -- ---------------------------------------------------------------------------
 -- Interface
 -- ---------------------------------------------------------------------------
+-- La nameplate disparaît : ce jeton désignera un autre monstre
+function Threat:Release(mob)
+    if chaser.unit == mob then chaser.unit = nil end
+    looseSince[mob] = nil
+end
+
+function Threat:InRaid()
+    if stale then Rebuild() end
+    return inRaid
+end
+
+-- Le client fournit-il la menace ?
+function Threat:HasAPI() return UnitThreatSituation ~= nil or UnitDetailedThreatSituation ~= nil end
+
+-- Donjon, raid ou scénario (pas les champs de bataille ni les arènes). nil si le jeu ne répond pas.
+function Threat:InInstance()
+    if not IsInInstance then return nil end
+    local ok, inside, kind = pcall(IsInInstance)
+    if not ok or A.IsSecret(inside) or A.IsSecret(kind) then return nil end
+    return inside and (kind == "party" or kind == "raid" or kind == "scenario") or false
+end
+
+-- Comment le jeu fait-il reconnaître un boss ? "frame" (cadre de boss), "mob", "world", "skull", ou nil.
+-- Rien n'est garanti : un boss de donjon peut n'être qu'un « élite » pour le jeu.
+function Threat:BossKind(unit)
+    if Ask(UnitIsBossMob, unit) then return "mob" end
+    local class = Ask(UnitClassification, unit)
+    if class == "worldboss" then return "world" end
+    -- niveau « ?? » : un élite seulement, sinon tout monstre de très haut niveau passerait pour un boss
+    if class == "elite" and Ask(UnitLevel, unit) == -1 then return "skull" end
+    local now = GetTime()
+    if bossAt ~= now then                         -- les cadres de boss : lus une fois par image, pas par monstre
+        bossAt = now
+        for i = 1, #BOSS do bossPlates[i] = PlateOf(BOSS[i]) or false end
+    end
+    if not (bossPlates[1] or bossPlates[2] or bossPlates[3] or bossPlates[4] or bossPlates[5]) then return nil end
+    local plate = PlateOf(unit)
+    for i = 1, #BOSS do
+        if plate and bossPlates[i] == plate then return "frame" end
+    end
+    return nil
+end
+
+-- L'état de menace de ce monstre est-il refusé ou secret ?
+function Threat:IsMute(unit)
+    local known = State("player", unit)
+    return not known
+end
+
 -- Mode choisi à la main par le joueur : aucune détection.
 function Threat:IsTank() return A:Role() == "tank" end
 
@@ -205,12 +311,48 @@ function Threat:TankCount()
     return nTanks, rolesSure
 end
 
--- Les réglages demandent-ils de ne rien montrer sur cette unité ? (ignoré par le diagnostic)
-function Threat:Hidden(unit)
+-- Réglage qui cache TOUT en ce moment : "group", "place", ou nil. (Lieu illisible : on montre.)
+function Threat:HiddenEverywhere()
     local s = A.db.settings
-    if s.when == "group" and not IsInGroup() then return true end
-    if s.targetOnly and not IsTarget(unit) then return true end
-    return false
+    if s.when == "group" and not IsInGroup() then return "group" end
+    if s.where == "instance" and self:InInstance() == false then return "place" end
+    return nil
+end
+
+-- Réglage qui cache cette unité : les précédents, "target", "boss", ou nil. (ignoré par le diagnostic)
+function Threat:Hidden(unit, onTarget)
+    local why = self:HiddenEverywhere()
+    if why then return why end
+    local s = A.db.settings
+    if s.targetOnly then
+        if onTarget == nil then onTarget = IsTarget(unit) end
+        if not onTarget then return "target" end
+    end
+    if s.bossOnly and not self:BossKind(unit) then return "boss" end
+    return nil
+end
+
+-- Ce que l'addon ne peut pas montrer dans ce groupe, une phrase chacune (/nma status)
+function Threat:Notes(add)
+    local s = A.db.settings
+    if s.bossOnly then
+        add(L["Boss seulement : certains boss de donjon sont de simples élites pour le jeu, ils ne sont alors pas reconnus."])
+    end
+    if not IsInGroup() then return end
+    if stale then Rebuild() end
+    if self:IsTank() then
+        if inRaid and nTanks == 0 and rolesSure then
+            add(L["Aucun autre tank reconnu dans le raid : ses monstres s'affichent comme perdus. Donne-lui le rôle de tank ou de tank principal."])
+        end
+    elseif s.loose then
+        if not rolesSure then
+            add(L["Des rôles sont illisibles : « pas sur le tank » est coupé pour ne pas se tromper."])
+        elseif nTanks == 0 then
+            add(L["Aucun tank déclaré dans le groupe : « pas sur le tank » ne peut pas s'afficher."])
+        elseif inRaid then
+            add(L["En raid, « pas sur le tank » n'est vérifié que sur ta cible."])
+        end
+    end
 end
 
 local function Reset(r)
@@ -225,11 +367,15 @@ function Threat:Read(unit, r)
     local tank = self:IsTank()
     r.tank = tank
     if A.IsSecret(unit) or type(unit) ~= "string" then return r end
-    if self:Hidden(unit) then return r end
+    local onTarget = IsTarget(unit)
+    if self:Hidden(unit, onTarget) then
+        looseSince[unit] = nil
+        return r
+    end
     if stale then Rebuild() end
     local s = A.db.settings
-    local token = unit
-    if IsTarget(unit) then token, r.onTarget = "target", true end
+    local token = onTarget and "target" or unit
+    r.onTarget = onTarget
 
     local known, state = State("player", unit)
     local status, scaled = Detailed("player", unit, token)
@@ -247,7 +393,7 @@ function Threat:Read(unit, r)
                     r.level = "bad"               -- monstre échappé
                 end
             end
-        elseif s.loose and IsLoose(unit) then
+        elseif s.loose and LooseForLong(unit, onTarget) then
             r.level = "loose"
         end
         return r
@@ -265,7 +411,18 @@ function Threat:Read(unit, r)
     end
 
     if not known then
-        if r.hasValue then r.level = "warn" end   -- l'état est secret, le chiffre reste vrai
+        -- état refusé : le pourcentage décide s'il est lisible (100 = j'ai l'aggro)
+        if mine then
+            if tank then
+                r.level = mine >= 100 and "good" or TankHolds(unit) and "other" or "bad"
+            else
+                r.level = mine >= 100 and "bad" or mine >= s.warnAt and "warn" or "good"
+            end
+        elseif r.hasValue then
+            -- tout est secret : vert seulement si la barre d'alerte est là pour prévenir, sinon prudence
+            local bar = s.mode ~= "numeric" and s.style == "bar"
+            r.level = (tank or not bar) and "warn" or "good"
+        end
     elseif tank then
         if state >= 2 then
             local second = s.second and Chaser(unit, token) or nil
@@ -291,8 +448,10 @@ function Threat:Read(unit, r)
         r.level = "good"
     end
 
-    if not tank and s.loose and (r.level == nil or r.level == "good") and IsLoose(unit) then
-        r.level = "loose"
+    if not tank and s.loose and (r.level == nil or r.level == "good") then
+        if LooseForLong(unit, onTarget) then r.level = "loose" end
+    else
+        looseSince[unit] = nil
     end
     -- Pourcentage secret et rien d'urgent : l'indicateur superpose une barre que le JEU remplit au seuil
     r.overlay = not tank and r.valueSecret and (r.level == "good" or r.level == "loose")
@@ -341,9 +500,11 @@ end
 local function OnEvent(_, event)
     if event == "PLAYER_REGEN_ENABLED" then
         if rolesSure then return end              -- sinon : des rôles étaient secrets, on réessaie
-        stale = true
-    elseif event ~= "UNIT_PET" then               -- les jetons de familiers sont fixes
-        stale = true
+        stale, keepRoles = true, false
+    elseif event == "UNIT_PET" or event == "PLAYER_REGEN_DISABLED" then
+        if not stale then stale, keepRoles = true, true end   -- déjà à refaire en entier : ne pas l'alléger
+    else
+        stale, keepRoles = true, false
     end
     if A.ready and ns.Plates then ns.Plates:MarkAll() end
 end
@@ -359,6 +520,7 @@ function Threat:Init()
     pcall(f.RegisterEvent, f, "PLAYER_ROLES_ASSIGNED")
     pcall(f.RegisterEvent, f, "ROLE_CHANGED_INFORM")
     pcall(f.RegisterEvent, f, "UNIT_PET")
+    pcall(f.RegisterEvent, f, "PLAYER_REGEN_DISABLED")   -- un familier a pu arriver sans prévenir
     pcall(f.RegisterEvent, f, "PLAYER_REGEN_ENABLED")
     stale = true
 end

@@ -262,13 +262,15 @@ end
 -- ---------------------------------------------------------------------------
 -- Interface
 -- ---------------------------------------------------------------------------
-local PARTS = { "ctx", "widgets", "colors", "roles", "lead" }
+local PARTS = { "ctx", "widgets", "colors", "roles", "lead", "loose", "boss" }
+
+local function Add(t, key, n) t[key] = (type(t[key]) == "number" and t[key] or 0) + n end
 
 -- Une couleur vient d'apparaître sur une nameplate (appelé par Plates, jamais en mode test).
 -- Clé : mode/source/niveau ; puis d'où venait le pourcentage. « overlay » : barre d'alerte au seuil en place
--- (le jeu ne dit pas si elle s'est remplie).
+-- (le jeu ne dit pas si elle s'est remplie). Renvoie la clé, à redonner à Spent quand la couleur disparaît.
 function Diag:Color(r)
-    if not A.ready or not A.db.settings.diag then return end
+    if not A.ready or not A.db.settings.diag then return nil end
     local all = A.db.diag.colors
     local key = (r.tank and "tank/" or "dps/") .. (r.onTarget and "target/" or "plate/") .. r.level
     local e = all[key]
@@ -278,7 +280,39 @@ function Diag:Color(r)
     end
     local field = r.overlay and "overlay" or not r.hasValue and "none" or r.valueSecret and "secret"
         or r.valueKind == "second" and "second" or "readable"
-    e[field] = (type(e[field]) == "number" and e[field] or 0) + 1
+    Add(e, field, 1)
+    return key
+end
+
+-- Durée d'affichage d'une couleur : beaucoup d'apparitions et peu de secondes = clignotement
+function Diag:Spent(key, seconds)
+    local e = A.ready and A.db.settings.diag and A.db.diag.colors[key]
+    if type(e) == "table" then Add(e, "sec", math.floor(seconds * 10 + 0.5) / 10) end
+end
+
+-- Un « pas sur le tank » trop court pour être affiché
+function Diag:Brief()
+    if A.ready and A.db.settings.diag then Add(A.db.diag.loose, "brief", 1) end
+end
+
+-- Début d'une rencontre de boss : par quels moyens le jeu le fait-il reconnaître ?
+local function SampleBoss()
+    if not A.db.settings.diag then return end
+    local b = A.db.diag.boss
+    Add(b, "seen", 1)
+    if Readable(UnitExists, "boss1") then
+        Add(b, "frame", 1)
+        if Readable(C_NamePlate and C_NamePlate.GetNamePlateForUnit, "boss1") then Add(b, "framePlate", 1) end
+        if Readable(UnitIsBossMob, "boss1") then Add(b, "mob", 1) end
+        if Readable(UnitLevel, "boss1") == -1 then Add(b, "skull", 1) end
+        local class = Readable(UnitClassification, "boss1")
+        if type(class) == "string" then Add(b, "class_" .. class, 1) end
+    end
+    local plates = 0
+    ns.Plates:ForEach(function(unit)
+        if ns.Threat:BossKind(unit) then plates = plates + 1 end
+    end)
+    if plates > 0 then Add(b, "plate", 1) end
 end
 
 function Diag:Init()
@@ -295,8 +329,16 @@ function Diag:Init()
     local f = CreateFrame("Frame")
     self.frame = f
     f:SetScript("OnEvent", function(_, event)
-        if event == "PLAYER_REGEN_DISABLED" then Start() else Stop() end
+        if event == "PLAYER_REGEN_DISABLED" then
+            Start()
+        elseif event == "PLAYER_REGEN_ENABLED" then
+            Stop()
+        elseif A.db.settings.diag then
+            Add(d.boss, "start", 1)
+            C_Timer.After(1.5, SampleBoss)            -- les cadres de boss arrivent un peu après
+        end
     end)
+    pcall(f.RegisterEvent, f, "ENCOUNTER_START")
     f:RegisterEvent("PLAYER_REGEN_DISABLED")
     f:RegisterEvent("PLAYER_REGEN_ENABLED")
     if InCombatLockdown() then Start() end        -- /reload en plein combat
@@ -360,7 +402,7 @@ function Diag:Report()
     for key, e in pairs(d.colors) do
         if type(key) == "string" and type(e) == "table" then
             local n = 0
-            for _, v in pairs(e) do if type(v) == "number" then n = n + v end end
+            for k, v in pairs(e) do if k ~= "sec" and type(v) == "number" then n = n + v end end
             colors[#colors + 1] = key .. " " .. n
         end
     end

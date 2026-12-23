@@ -70,7 +70,6 @@ EN["Inverser bon / mauvais"] = "Swap good / bad"
 
 -- minimap
 EN["Affichage : %s"] = "Display: %s"
-EN["Addon désactivé"] = "Addon disabled"
 EN["Clic gauche : options"] = "Left click: options"
 EN["Clic droit : affichage suivant"] = "Right click: next display"
 EN["Glisser : déplacer le bouton"] = "Drag: move the button"
@@ -94,8 +93,28 @@ EN["mode DPS / soigneur pour ce personnage."] = "DPS / healer mode for this char
 EN["affiché toujours, même en solo."] = "always shown, even solo."
 EN["affiché en groupe seulement."] = "shown in a group only."
 EN["affiché sur ta cible seulement."] = "shown on your target only."
-EN["affiché sur tous les ennemis."] = "shown on all enemies."
+EN["« Cible seulement » : désactivé."] = "\"Target only\": off."
 EN["activé."] = "enabled."
 EN["désactivé."] = "disabled."
 EN["Les réglages sont dans la fenêtre de l'addon (/nma)."] = "The settings are in the addon's own window (/nma)."
 EN["Ouvrir les options"] = "Open the options"
+
+-- 0.2.0 : où, texture, état
+EN["Où"] = "Where"
+EN["Partout"] = "Everywhere"
+EN["En instance"] = "In instances"
+EN["En instance : donjons, raids et scénarios seulement."] = "In instances: dungeons, raids and scenarios only."
+EN["Boss seulement"] = "Bosses only"
+EN["Seulement sur les monstres que le jeu présente comme des boss. Certains boss de donjon sont de simples élites pour lui : ils ne sont alors pas reconnus."] =
+    "Only on monsters the game presents as bosses. It treats some dungeon bosses as plain elites: they are not recognized."
+EN["Texture de la barre"] = "Bar texture"
+EN["Textures du jeu, plus celles de LibSharedMedia si un autre addon la fournit."] =
+    "Game textures, plus those of LibSharedMedia when another addon provides it."
+EN["(absente)"] = "(missing)"
+EN["dire pourquoi rien ne s'affiche"] = "tell why nothing is shown"
+EN["en instance seulement, oui ou non"] = "instances only, yes or no"
+EN["boss seulement, oui ou non"] = "bosses only, yes or no"
+EN["affiché en instance seulement (donjons, raids, scénarios)."] = "shown in instances only (dungeons, raids, scenarios)."
+EN["« En instance » : désactivé."] = "\"In instances\": off."
+EN["« Boss seulement » : désactivé."] = "\"Bosses only\": off."
+EN["affiché sur les boss seulement."] = "shown on bosses only."

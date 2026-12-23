@@ -7,6 +7,7 @@ local P = {}
 ns.Plates = P
 
 local STEP = 0.1         -- au plus un redessin toutes les 0,1 s
+local STEP_RAID = 0.2    -- en raid : 40 joueurs font bouger la menace sans arrêt
 local SWEEP = 0.5        -- en combat : tout revoir (filet de sécurité)
 local TEST_STEP = 1.5    -- mode test : durée d'un cas
 local LIFT = 20          -- niveaux au-dessus de la barre de vie (passe devant la barre d'incantation)
@@ -106,12 +107,20 @@ local function IsEnemy(unit)
     return true
 end
 
+-- La couleur en cours disparaît : sa durée va dans le relevé
+local function StopClock(e)
+    if e.key then ns.Diag:Spent(e.key, GetTime() - e.since) end
+    e.key = nil
+end
+
 local function Detach(unit)
     local e = active[unit]
     if not e then return end
     e.w:Clear()
     e.w:ClearAllPoints()
     if e.w:GetParent() ~= e.plate then e.w:SetParent(e.plate) end
+    ns.Threat:Release(unit)
+    StopClock(e)
     e.unit, e.plate, e.anchor = nil, nil, nil
     e.level, e.onTarget = nil, nil
     active[unit] = nil
@@ -201,7 +210,11 @@ end
 -- ---------------------------------------------------------------- dessin
 
 local function ClearAll()
-    for _, e in pairs(active) do e.w:Clear() end
+    for _, e in pairs(active) do
+        e.w:Clear()
+        StopClock(e)
+        e.level, e.onTarget = nil, nil
+    end
 end
 
 local function Redraw(unit, e)
@@ -212,7 +225,8 @@ local function Redraw(unit, e)
         -- la couleur vient de changer : le relevé la compte (niveau et cible ne sont jamais secrets)
         if reading.level ~= e.level or reading.onTarget ~= e.onTarget then
             e.level, e.onTarget = reading.level, reading.onTarget
-            if reading.level then ns.Diag:Color(reading) end
+            StopClock(e)
+            e.key, e.since = reading.level and ns.Diag:Color(reading) or nil, GetTime()
         end
     end
     e.w:Update(reading)
@@ -234,7 +248,7 @@ end
 
 driver:SetScript("OnUpdate", function(self, elapsed)
     acc = acc + elapsed
-    if acc < STEP then return end
+    if acc < (ns.Threat:InRaid() and STEP_RAID or STEP) then return end
     local dt = acc
     acc = 0
     if not Enabled() then self:Hide() return end
@@ -278,6 +292,64 @@ function P:RestyleAll()
     self:MarkAll()
 end
 
+-- ---------------------------------------------------------------- pourquoi rien ne s'affiche ?
+
+-- Les nameplates ennemies sont-elles coupées dans le jeu ? (réponse absente : on ne l'affirme pas)
+local function PlatesOff()
+    local get = C_CVar and C_CVar.GetCVar or GetCVar
+    if not get then return false end
+    local ok, v = pcall(get, "nameplateShowEnemies")
+    return ok and not A.IsSecret(v) and v == "0"
+end
+
+-- Renvoie un code, une phrase, et vrai si quelque chose empêche l'affichage. Calculé à la demande, jamais annoncé.
+function P:Status()
+    local s, Threat = A.db.settings, ns.Threat
+    if not s.enabled then return "off", L["L'addon est désactivé : coche « Activé » ou tape /nma on."], true end
+    if test then return "test", L["Mode test en cours : les valeurs affichées sont fausses."], false end
+    if not Threat:HasAPI() then
+        return "api", L["Ce client du jeu ne donne pas la menace aux addons : rien ne peut s'afficher."], true
+    end
+    local why = Threat:HiddenEverywhere()
+    if why == "group" then
+        return "group", L["Tu n'es pas en groupe, et l'affichage est réglé sur « En groupe ». Choisis « Toujours » pour jouer seul."], true
+    elseif why == "place" then
+        return "place", L["Tu n'es pas en instance, et l'affichage est réglé sur « En instance »."], true
+    end
+    local count, shown, allowed, mute, hidden = 0, 0, 0, 0, nil
+    for unit, e in pairs(active) do
+        count = count + 1
+        local reason = Threat:Hidden(unit)
+        if reason then
+            if hidden ~= "boss" then hidden = reason end   -- « boss » prouve que la cible est visible
+        else
+            allowed = allowed + 1
+            if e.level then shown = shown + 1 elseif Threat:IsMute(unit) then mute = mute + 1 end
+        end
+    end
+    if count == 0 then
+        if PlatesOff() then
+            return "plates", L["Les nameplates ennemies sont coupées dans le jeu (touche V par défaut)."], true
+        end
+        return "none", L["Prêt, mais aucune nameplate ennemie n'est visible en ce moment."], false
+    end
+    if shown > 0 then return "ok", string.format(L["Tout va bien : aggro affichée sur %d nameplate(s)."], shown), false end
+    if allowed == 0 then
+        if hidden == "target" then
+            return "target", L["Réglé sur « Cible seulement » : aucune nameplate visible n'est celle de ta cible."], true
+        end
+        return "boss", L["Réglé sur « Boss seulement » : le jeu ne reconnaît aucun boss parmi les nameplates visibles."], true
+    end
+    if mute == allowed then
+        return "mute", L["Le jeu cache la menace de ces monstres aux addons : rien ne peut s'afficher."], true
+    end
+    if not inCombat then return "ready", L["Prêt : l'aggro s'affichera au prochain combat."], false end
+    if s.targetOnly or s.bossOnly then
+        return "idle", L["Le monstre à afficher ne t'a pas sur sa liste de menace : attaque ou soigne pour y entrer."], false
+    end
+    return "idle", L["Aucun monstre visible ne t'a sur sa liste de menace : attaque ou soigne pour y entrer."], false
+end
+
 -- ---------------------------------------------------------------- mode test
 
 function P:IsTest() return test end
@@ -300,7 +372,7 @@ function P:SetTest(on)
     if on ~= test then
         test = on
         testIndex, testTime = 1, 0
-        if not on then ClearAll() end            -- aucune valeur factice ne doit rester à l'écran
+        ClearAll()                               -- aucune valeur factice ne doit rester à l'écran
         self:MarkAll()
     end
     if ns.Options then ns.Options:Refresh() end

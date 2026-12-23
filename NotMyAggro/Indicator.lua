@@ -23,6 +23,73 @@ local ANCHORS = {
     RIGHT  = { "LEFT", "RIGHT", 1, 0 },
 }
 
+-- Textures de barre du jeu (toutes utilisées par Blizzard sur Retail et Forever). Clé enregistrée, libellé, fichier.
+local TEXTURES = {
+    { "flat", "Unie", WHITE },
+    { "blizzard", "Barre du jeu", "Interface\\TargetingFrame\\UI-StatusBar" },
+    { "target", "Barre de cible", "Interface\\TargetingFrame\\UI-TargetingFrame-BarFill" },
+    { "skills", "Barre de compétence", "Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar" },
+}
+
+-- LibSharedMedia, seulement si un autre addon l'a chargée ; nil sinon
+local function Media()
+    local stub = _G.LibStub
+    if type(stub) ~= "table" or type(stub.GetLibrary) ~= "function" then return nil end
+    local ok, lib = pcall(stub.GetLibrary, stub, "LibSharedMedia-3.0", true)
+    if ok and type(lib) == "table" and type(lib.HashTable) == "function" then return lib end
+    return nil
+end
+
+local function MediaBars()
+    local lib = Media()
+    if not lib then return nil end
+    local ok, bars = pcall(lib.HashTable, lib, "statusbar")
+    return ok and type(bars) == "table" and bars or nil
+end
+
+-- Fichier d'une clé ; 2e retour faux si elle n'existe pas (addon retiré) : barre unie, le choix reste enregistré
+function I:TexturePath(key)
+    for _, t in ipairs(TEXTURES) do
+        if t[1] == key then return t[3], true end
+    end
+    local name = type(key) == "string" and key:match("^lsm:(.+)$")
+    local bars = name and MediaBars()
+    local path = bars and bars[name]
+    if type(path) == "string" or type(path) == "number" then return path, true end
+    return WHITE, false
+end
+
+function I:TextureLabel(key)
+    for _, t in ipairs(TEXTURES) do
+        if t[1] == key then return L[t[2]] end
+    end
+    return type(key) == "string" and key:match("^lsm:(.+)$") or L["Unie"]
+end
+
+-- Toutes les clés : celles du jeu, puis LibSharedMedia par ordre alphabétique
+function I:TextureKeys()
+    local keys, names = {}, {}
+    for _, t in ipairs(TEXTURES) do keys[#keys + 1] = t[1] end
+    for name in pairs(MediaBars() or {}) do
+        if type(name) == "string" then names[#names + 1] = name end
+    end
+    table.sort(names)
+    for _, name in ipairs(names) do keys[#keys + 1] = "lsm:" .. name end
+    return keys
+end
+
+-- Un autre addon ajoute la texture choisie après nous : la reprendre
+function I:Init()
+    local lib = Media()
+    if not lib or type(lib.RegisterCallback) ~= "function" then return end
+    pcall(lib.RegisterCallback, I, "LibSharedMedia_Registered", function(_, kind, name)
+        if A.ready and kind == "statusbar" and A.db.settings.texture == "lsm:" .. tostring(name) then
+            A:SettingsChanged()
+        end
+    end)
+end
+
+local UNKNOWN = { 0.85, 0.85, 0.85 }
 local W = {}             -- méthodes copiées sur chaque widget
 
 -- Anneau de 4 textures autour de `w`, de l'écart `from` à l'écart `to`
@@ -138,6 +205,12 @@ function W:Style()
         bar:SetPoint(a[1], self, a[2], bx, by)
     end
 
+    local path = I:TexturePath(s.texture)
+    if path ~= self.texture then
+        self.texture = path
+        bar:SetStatusBarTexture(path)
+        self.over:SetStatusBarTexture(path)       -- la couleur est reposée par le prochain Update
+    end
     self.over:SetMinMaxValues(s.warnAt - OVER_RAMP, s.warnAt)
 
     local text = self.text
@@ -219,7 +292,9 @@ function W:Update(r)
     if s.mode ~= "visual" then
         local prefix = r.test and "TEST " or ""
         if lost then prefix = prefix .. L["PERDU"] end
-        text:SetTextColor(c[1], c[2], c[3])
+        -- état et pourcentage secrets : seule la barre d'alerte sait, le texte ne promet rien
+        local ink = secret and r.state == nil and level == "good" and UNKNOWN or c
+        text:SetTextColor(ink[1], ink[2], ink[3])
         if hasValue then
             if lost then prefix = prefix .. " " end
             local fmt = r.valueKind == "second" and L["2e %.0f%%"] or "%.0f%%"

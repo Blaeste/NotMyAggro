@@ -8,6 +8,9 @@ local function Help()
     print("  /nma " .. L["visuel, chiffres, deux"] .. " : " .. L["choisir l'affichage"])
     print("  /nma dps, tank : " .. L["mode de jeu de ce personnage"])
     print("  /nma " .. L["groupe, toujours"] .. " : " .. L["quand afficher"])
+    print("  /nma status : " .. L["dire pourquoi rien ne s'affiche"])
+    print("  /nma instance : " .. L["en instance seulement, oui ou non"])
+    print("  /nma boss : " .. L["boss seulement, oui ou non"])
     print("  /nma " .. L["cible"] .. " : " .. L["cible seulement, oui ou non"])
     print("  /nma test : " .. L["fausses valeurs sur les nameplates, oui ou non"])
     print("  /nma on, off : " .. L["activer ou désactiver"])
@@ -38,7 +41,27 @@ local function SetEnabled(on)
     A.Print(on and L["activé."] or L["désactivé."])
 end
 
+local function Status()
+    local _, text = ns.Plates:Status()
+    A.Print(text)
+    ns.Threat:Notes(function(note) print("  " .. note) end)
+end
+
 local COMMANDS = {
+    status = Status,
+    instance = function()
+        local s = A.db.settings
+        s.where = s.where == "instance" and "all" or "instance"
+        A:SettingsChanged()
+        A.Print(s.where == "instance" and L["affiché en instance seulement (donjons, raids, scénarios)."]
+            or L["« En instance » : désactivé."])
+    end,
+    boss = function()
+        local s = A.db.settings
+        s.bossOnly = not s.bossOnly
+        A:SettingsChanged()
+        A.Print(s.bossOnly and L["affiché sur les boss seulement."] or L["« Boss seulement » : désactivé."])
+    end,
     [""] = function() ns.Options:Toggle() end,
     visual = function() SetMode("visual") end,
     numeric = function() SetMode("numeric") end,
@@ -51,7 +74,7 @@ local COMMANDS = {
         local s = A.db.settings
         s.targetOnly = not s.targetOnly
         A:SettingsChanged()
-        A.Print(s.targetOnly and L["affiché sur ta cible seulement."] or L["affiché sur tous les ennemis."])
+        A.Print(s.targetOnly and L["affiché sur ta cible seulement."] or L["« Cible seulement » : désactivé."])
     end,
     test = function()
         local want = not ns.Plates:IsTest()
@@ -79,6 +102,7 @@ local COMMANDS = {
     end,
     help = Help,
 }
+COMMANDS.statut = Status
 COMMANDS.visuel = COMMANDS.visual
 COMMANDS.chiffres = COMMANDS.numeric
 COMMANDS.deux = COMMANDS.both

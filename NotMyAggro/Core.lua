@@ -9,7 +9,7 @@ A.TITLE = "Not My Aggro"                     -- nom affiché (le seul endroit à
 A.TITLE_COLORED = "Not My |cffffd25aAggro|r"
 A.LOGO = "Interface\\AddOns\\NotMyAggro\\Logo"
 A.LOGO_ROUND = A.LOGO .. "Round"          -- LogoRound.tga : version ronde, pour le bouton minimap
-A.VERSION = "0.1.4"
+A.VERSION = "0.2.0"
 
 A.DEFAULTS = {
     enabled = true,
@@ -18,11 +18,14 @@ A.DEFAULTS = {
     second = true,            -- mode tank : montrer le % du poursuivant le plus proche
     loose = true,             -- mode DPS : signaler un monstre qui n'est pas sur le tank du groupe
     when = "group",           -- "group" (en groupe seulement) | "always" (aussi en solo)
+    where = "all",            -- "all" (partout) | "instance" (donjons, raids et scénarios seulement)
+    bossOnly = false,         -- seulement sur les boss que le jeu fait reconnaître (Threat:BossKind)
     targetOnly = false,       -- seulement sur ma cible
     warnAt = 80,              -- avertissement à partir de ce % (DPS : le mien ; tank : le poursuivant)
     anchor = "TOP",           -- "TOP" | "BOTTOM" | "LEFT" | "RIGHT"  autour de la barre de vie
     x = 0, y = 0,
     width = 0, height = 4,    -- barre ; width 0 = même largeur que la barre de vie
+    texture = "flat",         -- texture de la barre : clé de Indicator.lua, ou "lsm:Nom" (LibSharedMedia)
     glow = 2,                 -- épaisseur de la lueur
     fontSize = 12,
     alpha = 1,
@@ -55,6 +58,7 @@ local CHOICES = {
     mode = { visual = true, numeric = true, both = true },
     style = { bar = true, glow = true },
     when = { group = true, always = true },
+    where = { all = true, instance = true },
     anchor = { TOP = true, BOTTOM = true, LEFT = true, RIGHT = true },
     lang = { auto = true, fr = true, en = true },
 }
@@ -130,6 +134,7 @@ f:SetScript("OnEvent", function(_, event, name)
         ns.SetLanguage(A.db.settings.lang)
     else
         -- ordre imposé : la lecture d'abord, puis l'affichage, puis le confort
+        ns.Indicator:Init()
         ns.Threat:Init()
         ns.Diag:Init()
         ns.Plates:Init()

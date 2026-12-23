@@ -2,7 +2,7 @@
 ## Title: Not My Aggro
 ## Notes: Shows your aggro on every enemy nameplate, as a bar, a glow or a percentage.
 ## Notes-frFR: Affiche ton aggro sur la nameplate de chaque ennemi : barre, lueur ou pourcentage.
-## Version: 0.1.4
+## Version: 0.2.0
 ## SavedVariables: NotMyAggroDB
 ## SavedVariablesPerCharacter: NotMyAggroCharDB
 ## IconTexture: Interface\AddOns\NotMyAggro\Logo

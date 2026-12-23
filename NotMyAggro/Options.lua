@@ -22,6 +22,18 @@ end
 
 local function Clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
 
+-- 26 lettres au plus, sans couper un caractère accentué
+local function Short(text)
+    local n, i = 0, 1
+    while i <= #text do
+        n = n + 1
+        if n > 26 then return text:sub(1, i - 1) .. "..." end
+        local b = text:byte(i)
+        i = i + (b >= 240 and 4 or b >= 224 and 3 or b >= 192 and 2 or 1)
+    end
+    return text
+end
+
 local function Hex(c)
     return string.format("|cff%02x%02x%02x", math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5),
         math.floor(c[3] * 255 + 0.5))
@@ -109,11 +121,12 @@ local STEPS = {
 ---------------------------------------------------------------------------
 -- Construction (une seule fois, à la première ouverture)
 ---------------------------------------------------------------------------
-local W, H = 640, 552
+local W, H = 640, 619
 local PAD = 12                                  -- marge intérieure des panneaux
 local COL_W = (W - 9 * 2 - 8) / 2               -- 307
 local IN_W = COL_W - PAD * 2                    -- 283
-local PANEL_Y, PANEL_H = -158, 352
+local STATUS_Y = -57                            -- ligne « pourquoi rien ne s'affiche »
+local PANEL_Y, PANEL_H = -178, 399
 local PREVIEW_TIME = 1.5
 
 local function Create()
@@ -220,10 +233,14 @@ local function Create()
         end
     end)
 
+    o.status = Kit.Text(o, 11)
+    o.status:SetPoint("TOPLEFT", 15, STATUS_Y - 4)
+    o.status:SetWidth(W - 30)
+
     -- aperçu : fausse barre de vie, avec le même widget que les nameplates
     local pv = Kit.Panel(CreateFrame("Frame", nil, o))
     pv:SetSize(W - 18, 92)
-    pv:SetPoint("TOPLEFT", 9, -58)
+    pv:SetPoint("TOPLEFT", 9, -78)
     pv:SetClipsChildren(true)                   -- un grand décalage ne doit pas déborder sur les réglages
     Section(pv, -10, L["Aperçu"])
     local hp = CreateFrame("Frame", nil, pv)
@@ -249,13 +266,42 @@ local function Create()
         { "visual", L["Visuel"] }, { "numeric", L["Numérique"] }, { "both", L["Les deux"] } })
     Section(lp, -57, L["Style visuel"])
     Radio(lp, PAD, -78, 139, 5, "style", { { "bar", L["Barre"] }, { "glow", L["Lueur"] } })
-    Section(lp, -104, L["Position autour de la barre de vie"])
-    Radio(lp, PAD, -125, 67, 5, "anchor", {
+    Section(lp, -104, L["Texture de la barre"])
+    local function StepTexture(d)
+        local keys, s, at = ns.Indicator:TextureKeys(), A.db.settings, 1
+        for i, key in ipairs(keys) do if key == s.texture then at = i end end
+        s.texture = keys[(at - 1 + d) % #keys + 1]
+        A:SettingsChanged()
+    end
+    for _, d in ipairs({ -1, 1 }) do
+        local b = Kit.Button(lp, d < 0 and "<" or ">", 28, 18)
+        b:SetPoint("TOPLEFT", d < 0 and PAD or PAD + IN_W - 28, -126)
+        b:SetScript("OnClick", function() StepTexture(d) end)
+    end
+    o.texture = Kit.Button(lp, "", IN_W - 2 * 32, 18)
+    o.texture:SetPoint("TOPLEFT", PAD + 32, -126)
+    o.texture:SetScript("OnClick", function(self)
+        if not (MenuUtil and MenuUtil.CreateContextMenu) then return StepTexture(1) end
+        MenuUtil.CreateContextMenu(self, function(_, root)
+            root:SetScrollMode(20 * 16)          -- une liste LibSharedMedia peut être très longue
+            for _, key in ipairs(ns.Indicator:TextureKeys()) do
+                root:CreateRadio(ns.Indicator:TextureLabel(key),
+                    function() return A.db.settings.texture == key end,
+                    function()
+                        A.db.settings.texture = key
+                        A:SettingsChanged()
+                    end)
+            end
+        end)
+    end)
+    Tip(o.texture, L["Textures du jeu, plus celles de LibSharedMedia si un autre addon la fournit."])
+    Section(lp, -151, L["Position autour de la barre de vie"])
+    Radio(lp, PAD, -172, 67, 5, "anchor", {
         { "TOP", L["Haut"] }, { "BOTTOM", L["Bas"] }, { "LEFT", L["Gauche"] }, { "RIGHT", L["Droite"] } })
-    Section(lp, -151, L["Décalage (Maj + clic = 1 px)"])
+    Section(lp, -198, L["Décalage (Maj + clic = 1 px)"])
     for i, a in ipairs({ { "<", -1, 0 }, { ">", 1, 0 }, { "^", 0, 1 }, { "v", 0, -1 } }) do
         local b = Kit.Button(lp, a[1], 28, 18)
-        b:SetPoint("TOPLEFT", PAD + (i - 1) * 32, -173)
+        b:SetPoint("TOPLEFT", PAD + (i - 1) * 32, -220)
         b:SetScript("OnClick", function()
             local s, n = A.db.settings, IsShiftKeyDown() and 1 or 5
             s.x = Clamp(s.x + a[2] * n, -100, 100)
@@ -264,12 +310,12 @@ local function Create()
         end)
     end
     o.coords = Muted(lp)
-    o.coords:SetPoint("TOPLEFT", PAD + 4 * 32 + 8, -177)
-    Section(lp, -200, L["Dimensions"])
+    o.coords:SetPoint("TOPLEFT", PAD + 4 * 32 + 8, -224)
+    Section(lp, -247, L["Dimensions"])
     for i, st in ipairs({
         { "width", L["Largeur"] }, { "height", L["Hauteur"] }, { "glow", L["Épaisseur de la lueur"] },
         { "fontSize", L["Taille du texte"] }, { "alpha", L["Opacité"] } }) do
-        local key, y = st[1], -222 - (i - 1) * 24
+        local key, y = st[1], -269 - (i - 1) * 24
         local label = Kit.Text(lp, 12)
         label:SetPoint("TOPLEFT", PAD, y - 3)
         label:SetText(st[2])
@@ -310,16 +356,21 @@ local function Create()
     Section(rp, -135, L["Quand"])
     Radio(rp, PAD, -156, 72, 2, "when", { { "group", L["En groupe"] }, { "always", L["Toujours"] } })
     Toggle(rp, PAD + 158, -156, "targetOnly", L["Cible seulement"])
-    Section(rp, -182, L["Avertir à partir de (%)"])
+    Section(rp, -182, L["Où"])
+    Radio(rp, PAD, -203, 72, 2, "where", { { "all", L["Partout"] }, { "instance", L["En instance"] } },
+        L["En instance : donjons, raids et scénarios seulement."])
+    Toggle(rp, PAD + 158, -203, "bossOnly", L["Boss seulement"],
+        L["Seulement sur les monstres que le jeu présente comme des boss. Certains boss de donjon sont de simples élites pour lui : ils ne sont alors pas reconnus."])
+    Section(rp, -229, L["Avertir à partir de (%)"])
     local warn = {}
     for v = 60, 95, 5 do warn[#warn + 1] = { v, tostring(v) } end
-    Radio(rp, PAD, -203, 33, 2, "warnAt", warn,
+    Radio(rp, PAD, -250, 33, 2, "warnAt", warn,
         L["Sur ta cible, le seuil porte sur le pourcentage exact. Sur les autres monstres, le jeu cache ce chiffre aux addons : au seuil, seule la barre change de couleur, sur toute sa longueur ; le texte et la lueur attendent que ta menace dépasse celle du tank. En mode tank, le seuil porte sur le poursuivant de ta cible, s'il est affiché ; ailleurs, l'addon suit le signal du jeu."])
-    Section(rp, -229, L["Couleurs (clic pour changer)"])
+    Section(rp, -276, L["Couleurs (clic pour changer)"])
     for i, key in ipairs({ "good", "bad", "warn", "other", "loose" }) do
         local b = CreateFrame("Button", nil, rp)
         b:SetSize(139, 20)
-        b:SetPoint("TOPLEFT", PAD + ((i - 1) % 2) * 144, -250 - math.floor((i - 1) / 2) * 24)
+        b:SetPoint("TOPLEFT", PAD + ((i - 1) % 2) * 144, -297 - math.floor((i - 1) / 2) * 24)
         local sw = CreateFrame("Frame", nil, b)
         sw:SetSize(14, 14)
         sw:SetPoint("LEFT", 2, 0)
@@ -337,7 +388,7 @@ local function Create()
         o.swatches[key] = fill
     end
     local swap = Kit.Button(rp, L["Inverser bon / mauvais"], 139, 18)
-    swap:SetPoint("TOPLEFT", PAD + 144, -250 - 2 * 24)
+    swap:SetPoint("TOPLEFT", PAD + 144, -297 - 2 * 24)
     swap:SetScript("OnClick", function()
         local c = A.db.settings.colors
         c.good, c.bad = c.bad, c.good
@@ -370,6 +421,7 @@ local function Create()
         o.elapsed = 0
         o.case = o.case + 1
         Options:UpdatePreview()
+        Options:UpdateStatus()
     end)
     o:SetScript("OnShow", function()
         o.msg:SetText("")
@@ -390,6 +442,14 @@ function Options:UpdatePreview()
     o.preview:Update(r)
     local c = r.level and A.db.settings.colors[r.level]
     o.previewCase:SetText(c and (Hex(c) .. LevelLabel(r.level) .. "|r") or "")
+end
+
+-- une ligne : ce qui empêche l'affichage en ce moment, ou que tout va bien
+function Options:UpdateStatus()
+    local _, text, blocked = ns.Plates:Status()
+    self.frame.status:SetText(text)
+    local c = blocked and C.gold or C.mut
+    self.frame.status:SetTextColor(c[1], c[2], c[3])
 end
 
 function Options:Refresh()
@@ -414,6 +474,8 @@ function Options:Refresh()
         tex:SetColorTexture(c[1], c[2], c[3], 1)
     end
 
+    local _, found = ns.Indicator:TexturePath(s.texture)
+    o.texture:SetLabel(Short(ns.Indicator:TextureLabel(s.texture)) .. (found and "" or " " .. L["(absente)"]))
     o.coords:SetText(string.format("x %d   y %d", s.x, s.y))
     for key, fs in pairs(o.steppers) do fs:SetText(STEPS[key].show(s[key])) end
     o.lang:SetLabel(string.format(L["Langue : %s"], LANG_LABEL[s.lang] or LANG_LABEL.auto))
@@ -423,6 +485,7 @@ function Options:Refresh()
     o.preview:Attach(o.previewBar)
     o.preview:Style()
     self:UpdatePreview()
+    self:UpdateStatus()
 end
 
 function Options:Toggle()
